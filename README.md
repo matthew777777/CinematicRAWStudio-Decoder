@@ -99,10 +99,9 @@ yourself, for example with the Encoder's
 
 ## Recording codec and audio compatibility
 
-Display names for IDs 1–4 and 6 are Balanced, Live v1 — Legacy, Live, Compact — Offline
-and Live VL. Codec 6 is lossy: it decodes to samples rounded below the sensor noise. Existing IDs
-are not reassigned to future codecs. “Fast” is historical naming; Compact is
-an offline mode, and neither name establishes a speed or compression ranking.
+Codecs 1, 2 and 4 are deprecated and remain readable. Codec 6 is lossy: it decodes to samples rounded below the sensor noise. Existing IDs
+are not reassigned to future codecs. “Fast” and “Compact” are historical names,
+not a speed or compression ranking.
 See the [shared evidence and benchmark guide](https://github.com/matthew777777/CinematicRAWStudio-Spec/blob/main/BENCHMARKS.md)
 and [2026-10-30 comparison](https://github.com/matthew777777/CinematicRAWStudio-Spec/tree/main/results/comparison-20261030)
 for identical-RAW CRAW/JPEG XL payload sizes, encode/decode CPU and wall time,
@@ -121,7 +120,7 @@ by the virtual mount.
 In Resolve, place the video and WAV at the same timeline start. See the
 [sibling getting-started guide](../CinematicRAWStudio-Spec/GETTING_STARTED.md).
 
-## CRAW Compact — Offline (codec 4)
+## Desktop recompression (`craw compact`)
 
 With the sibling Encoder checkout present, the tools build also produces
 `craw_compact in.craw out.craw`; the desktop wrapper exposes this as
@@ -131,15 +130,15 @@ Decoder-only and Android builds can use `-DCRAW_BUILD_COMPACT=OFF`; codec 4
 decoding itself has no Encoder dependency.
 
 Compaction decodes, re-encodes and checks every frame bit for bit. It keeps an
-original payload if Compact is not smaller, copies frame records and ancillary
+original payload if the new one is not smaller, copies frame records and ancillary
 chunks exactly, and rebuilds the seek index. Output publication refuses existing
 paths. It requires a complete indexed input, creates a temporary file beside the
 output, and removes that file after errors. Publication uses a hard link, so the
 output filesystem must support hard links. Repair incomplete recordings first.
 
-`craw_compact --codec 5 in.craw out.craw` writes CRAW Dense instead: about 11 %
-smaller than Compact on 16 test frames, and faster both ways. Codec 4 remains the
-default because readers without codec 5 cannot open Dense takes.
+The output codec is CRAW Dense (5). `craw_compact --codec 4` still writes the
+deprecated CRAW Compact for readers without codec 5. Dense files were 11 %
+smaller on 16 test frames, and Dense is faster both ways.
 
 Codec 4 and mixed-codec takes work through the shared decoder in `craw_dec`,
 `craw2dng`, `craw_mount`, FSKit and the TUI. Compact decode is slower than Live v2;
@@ -148,36 +147,38 @@ see the sibling Spec's `results/codec4-20261028/REPORT.md` for measured costs.
 
 ## Codec list for apps
 
-`<craw/CodecNames.h>` has every codec as a name/ID array. Build menus from it and
-new codecs appear when the library is updated:
+`<craw/CodecNames.h>` has the codecs to offer as a name/ID array, fastest first.
+Each lossless entry is slower than the one before it and makes smaller files.
+Build menus from it and they follow the library:
 
 ```cpp
-for (const craw::CodecInfo& c : craw::kCodecs)   // {"CRAW Dense", 5}, {"CRAW Live", 3}, ...
+for (const craw::CodecInfo& c : craw::kCodecs)   // {"CRAW Live", 3}, {"CRAW Dense", 5}, ...
     menu.add(c.name, c.id);
 craw::codecDisplayName(5);                       // "CRAW Dense"
 ```
 
-Save the ID, not the name or the position. The array holds all codecs: ID 4 is too
-slow for live recording, and ID 6 is lossy and needs a noise model
-(`craw::setNoiseSteps`).
+Save the ID, not the name or the position. If a saved ID is no longer listed, use
+`craw::kDefaultCodec`. `craw::kDeprecatedCodecs` holds codecs 1, 2 and 4: still
+encoded and decoded, not for new recordings. An entry with `lossless == false`
+(ID 6) needs a noise model (`craw::setNoiseSteps`).
 
 ## Codec display names
 
 | ID | Display name | Historical names / aliases |
 |---:|---|---|
-| 1 | **CRAW Balanced** | CRAW-Fast, Fast |
-| 2 | **CRAW Live v1 — Legacy** | CRAW-Live, CRAW-Live v1, Live v1 |
+| 1 | **CRAW Balanced — Legacy** (deprecated) | CRAW Balanced, CRAW-Fast, Fast |
+| 2 | **CRAW Live v1 — Legacy** (deprecated) | CRAW-Live, CRAW-Live v1, Live v1 |
 | 3 | **CRAW Live** | CRAW-Live v2, Live v2 |
-| 4 | **CRAW Compact — Offline** | CRAW-Compact, Desktop Compact |
+| 4 | **CRAW Compact — Legacy** (deprecated) | CRAW-Compact, Compact — Offline, Desktop Compact |
 | 5 | **CRAW Dense** | — |
 | 6 | **CRAW Live VL — Visually Lossless** (lossy) | — |
 
 These are display names. Codec IDs, encoded bytes, saved numeric preferences
 and legacy metadata strings retain their existing meanings. Existing recordings
 are not rewritten. Historical benchmark reports keep their original labels;
-use the IDs to match them to this table. Balanced describes the intended
-size/CPU tradeoff, not a guarantee of the smallest files. Live is the current
-recording choice; Live v1 is retained for compatibility and Compact is offline.
+use the IDs to match them to this table. New recordings use Live, Dense or Live VL.
+Deprecated codecs stay readable for good; another codec beats each of them (see
+the Spec's BENCHMARKS.md).
 
 
 ### DCG/DSG RAW14

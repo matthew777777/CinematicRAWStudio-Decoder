@@ -28,13 +28,13 @@ struct Output {
         fs::create_hard_link(temporary,path);fs::remove(temporary);}
 };
 int main(int argc,char**argv){
-    // Codec 4 stays the default: readers from before codec 5 can open its output.
-    uint8_t codec=4;
+    // Codec 4 is deprecated; it remains for readers from before codec 5.
+    uint8_t codec=5;
     if(argc==5&&std::strcmp(argv[1],"--codec")==0&&(std::strcmp(argv[2],"4")==0||std::strcmp(argv[2],"5")==0)){
         codec=uint8_t(argv[2][0]-'0');argv+=2;argc-=2;
     }
     if(argc!=3){std::fprintf(stderr,"usage: craw_compact [--codec 4|5] in.craw out.craw\n"
-        "  4: CRAW Compact (default)   5: CRAW Dense, smaller and faster, needs a codec 5 reader\n");return 2;}
+        "  5: CRAW Dense (default)   4: CRAW Compact, deprecated: larger and slower, for readers without codec 5\n");return 2;}
     try{
         const fs::path source=fs::canonical(argv[1]),destination=fs::absolute(argv[2]);
         require(!fs::exists(destination),"output already exists; choose a new path");

@@ -71,10 +71,11 @@ int main(int argc, char** argv) {
         std::printf("%-6s %s\n", ok ? "PASS" : "FAIL", name.c_str());
         failures += !ok;
     }
-    // kCodecs lists exactly the codecs the decoder accepts.
+    // kCodecs and kDeprecatedCodecs together list exactly the codecs the decoder accepts.
     for (int id = 0; id < 256; ++id) {
         bool listed = false, accepted = true;
         for (const craw::CodecInfo& c : craw::kCodecs) listed |= c.id == id;
+        for (const craw::CodecInfo& c : craw::kDeprecatedCodecs) listed |= c.id == id;
         // Header: id, 10 bits, RGGB, no frame CRC, 2 x 2 samples, tile 16.
         const uint8_t header[24] = {static_cast<uint8_t>(id), 10, 0, 1, 2, 0, 0, 0, 2, 0, 0, 0, 16};
         try { craw::probeFrame(header, sizeof header); } catch (const craw::DecodeError&) { accepted = false; }
