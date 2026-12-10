@@ -2,6 +2,7 @@
 #include <craw/Decoder.h>
 
 #include "Crc32c.h"
+#include "Dense.h"
 
 #include <algorithm>
 #include <array>
@@ -317,7 +318,7 @@ void decodeTileLive(const uint8_t* d, size_t len, uint32_t tw, uint32_t th, int3
 
 FrameInfo probeFrame(const uint8_t* p, size_t size) {
     if (!p || size < kHeaderSize) throw DecodeError("craw: payload too small");
-    if ((p[0] < 1 || p[0] > 4) && p[0] != 6) throw DecodeError("craw: unknown codec id");
+    if (p[0] < 1 || p[0] > 6) throw DecodeError("craw: unknown codec id");
     FrameInfo f;
     f.bitDepth = p[1];
     if (p[2] > 4 || (p[2] == 4 && p[0] == 1)) throw DecodeError("craw: bad CFA");
@@ -375,6 +376,12 @@ FrameInfo decodeFrame(const uint8_t* p, size_t size, std::vector<uint16_t>& out,
                     for (size_t i = 0; i < 4 * n; ++i) planes[i] = rd16(d + 1 + 2 * i);
                 } else if (d[0] == 0 && f.codec == 6) {
                     decodeNoiseLive(d, len, tw, th, f, steps, planes.data());
+                } else if (d[0] == 0 && f.codec == 5) {
+                    uint16_t* dst = out.data() + size_t{2} * ty * f.width + 2 * tx;
+                    if (const char* problem = detail::denseDecodeTile(d, len, f.bitDepth, static_cast<int>(f.cfa),
+                                                                      f.riceInit, tw, th, dst, f.width))
+                        throw DecodeError(problem);
+                    continue;
                 } else if (d[0] == 0 && f.codec == 4) {
                     decodeCompact(d,len,tw,th,1 << (f.bitDepth-1),planes.data());
                 } else if (d[0] == 0 && f.codec == 3) {

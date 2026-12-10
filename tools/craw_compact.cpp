@@ -28,7 +28,13 @@ struct Output {
         fs::create_hard_link(temporary,path);fs::remove(temporary);}
 };
 int main(int argc,char**argv){
-    if(argc!=3){std::fprintf(stderr,"usage: craw_compact in.craw out.craw\n");return 2;}
+    // Codec 4 stays the default: readers from before codec 5 can open its output.
+    uint8_t codec=4;
+    if(argc==5&&std::strcmp(argv[1],"--codec")==0&&(std::strcmp(argv[2],"4")==0||std::strcmp(argv[2],"5")==0)){
+        codec=uint8_t(argv[2][0]-'0');argv+=2;argc-=2;
+    }
+    if(argc!=3){std::fprintf(stderr,"usage: craw_compact [--codec 4|5] in.craw out.craw\n"
+        "  4: CRAW Compact (default)   5: CRAW Dense, smaller and faster, needs a codec 5 reader\n");return 2;}
     try{
         const fs::path source=fs::canonical(argv[1]),destination=fs::absolute(argv[2]);
         require(!fs::exists(destination),"output already exists; choose a new path");
@@ -66,7 +72,7 @@ int main(int argc,char**argv){
             if(std::memcmp(c.fourcc.data(),"FRAM",4)!=0){copy(c.offset,c.size+20);continue;}
             auto rec=reader.frame(frame++);
             auto info=craw::decodeFrame(rec.payload,rec.payloadSize,raw,1);
-            craw::FrameDesc d;d.width=info.width;d.height=info.height;d.bitDepth=info.bitDepth;d.cfa=info.cfa;d.tile=info.tile;d.riceInit=info.riceInit;d.codec=4;d.frameCrc=true;
+            craw::FrameDesc d;d.width=info.width;d.height=info.height;d.bitDepth=info.bitDepth;d.cfa=info.cfa;d.tile=info.tile;d.riceInit=info.riceInit;d.codec=codec;d.frameCrc=true;
             craw::encodeFrame(raw.data(),d.width,d,encoded,1);
             craw::decodeFrame(encoded.data(),encoded.size(),back,1);
             require(raw==back,"compact round trip mismatch");

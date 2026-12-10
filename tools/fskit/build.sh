@@ -24,7 +24,7 @@ APPEX="$OUT/CrawFS.app/Contents/Extensions/CrawFSExtension.appex"
 rm -rf "$OUT" && mkdir -p "$OUT/obj" "$APPEX/Contents/MacOS" "$OUT/CrawFS.app/Contents/MacOS"
 
 echo "== C++ core"
-for src in "$REPO/src/Decoder.cpp" "$REPO/src/Reader.cpp" "$REPO/tools/common/Clip.cpp" "$HERE/core/CrawFSCore.cpp"; do
+for src in "$REPO/src/Decoder.cpp" "$REPO/src/Dense.cpp" "$REPO/src/Reader.cpp" "$REPO/tools/common/Clip.cpp" "$HERE/core/CrawFSCore.cpp"; do
     clang++ -std=c++20 -O3 -DNDEBUG -target "$TARGET" -I"$REPO/include" -c "$src" -o "$OUT/obj/$(basename "$src" .cpp).o"
 done
 ar rcs "$OUT/libcrawfscore.a" "$OUT"/obj/*.o
