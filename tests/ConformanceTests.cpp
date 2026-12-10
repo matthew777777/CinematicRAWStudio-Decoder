@@ -30,7 +30,9 @@ int main(int argc, char** argv) {
          it != std::sregex_iterator(); ++it, ++cases) {
         const std::string name = (*it)[1];
         const auto payload = slurp(dir / (name + ".payload"));
-        const auto rawBytes = slurp(dir / (name + ".raw"));
+        // Lossy vectors (codec 6) carry their expected decoder output separately.
+        const bool lossy = fs::exists(dir / (name + ".decoded"));
+        const auto rawBytes = slurp(dir / (name + (lossy ? ".decoded" : ".raw")));
         std::vector<uint16_t> expect(rawBytes.size() / 2), out;
         for (size_t i = 0; i < expect.size(); ++i) expect[i] = rawBytes[2 * i] | rawBytes[2 * i + 1] << 8;
         bool ok = true;
