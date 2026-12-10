@@ -75,6 +75,13 @@ with tempfile.TemporaryDirectory() as tmp:
     run(decoder,'frames',out,rawdir)
     for i,name in enumerate(names):
         assert (rawdir/f'frame_{i:06d}.raw').read_bytes() == (vectors/(name+'.raw')).read_bytes()
+    dense=root/'dense.craw';run(compact,'--codec','5',inp,dense)
+    run(compact,'--codec','3',inp,root/'no.craw',ok=False)
+    for a,b in zip(old,parse(dense)):
+        assert a[:2] == b[:2] and (a[0] in (b'FRAM', b'INDX') or a == b)
+    densedir=root/'denseraw';densedir.mkdir();run(decoder,'frames',dense,densedir)
+    for i,name in enumerate(names):
+        assert (densedir/f'frame_{i:06d}.raw').read_bytes() == (vectors/(name+'.raw')).read_bytes()
     saved=out.read_bytes()
     run(compact,inp,out,ok=False)
     run(compact,inp,inp,ok=False)

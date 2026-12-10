@@ -123,6 +123,10 @@ paths. It requires a complete indexed input, creates a temporary file beside the
 output, and removes that file after errors. Publication uses a hard link, so the
 output filesystem must support hard links. Repair incomplete recordings first.
 
+`craw_compact --codec 5 in.craw out.craw` writes CRAW Dense instead: about 11 %
+smaller than Compact on 16 test frames, and faster both ways. Codec 4 remains the
+default because readers without codec 5 cannot open Dense takes.
+
 Codec 4 and mixed-codec takes work through the shared decoder in `craw_dec`,
 `craw2dng`, `craw_mount`, FSKit and the TUI. Compact decode is slower than Live v2;
 see the sibling Spec's `results/codec4-20261028/REPORT.md` for measured costs.
@@ -136,6 +140,7 @@ see the sibling Spec's `results/codec4-20261028/REPORT.md` for measured costs.
 | 2 | **CRAW Live v1 — Legacy** | CRAW-Live, CRAW-Live v1, Live v1 |
 | 3 | **CRAW Live** | CRAW-Live v2, Live v2 |
 | 4 | **CRAW Compact — Offline** | CRAW-Compact, Desktop Compact |
+| 5 | **CRAW Dense** | — |
 | 6 | **CRAW Live VL — Visually Lossless** (lossy) | — |
 
 These are display names. Codec IDs, encoded bytes, saved numeric preferences
