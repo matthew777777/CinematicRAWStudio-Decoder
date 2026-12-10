@@ -88,9 +88,13 @@ mount.
 ```cpp
 craw::Reader r(fd, "take");                          // or a path
 std::string_view jpeg = r.thumbnail();               // embedded, upright sRGB; empty if none
+craw::RgbImage image = r.thumbnailRgb();             // stored as CRAW RGB: width, height, 8-bit RGB
 ```
 
-`craw_dec preview take.craw out.jpg` does the same from a terminal. An Android
+A take can hold either form or both; `image.width` is 0 when there is no CRAW one.
+
+`craw_dec preview take.craw out.jpg` (or `out.ppm` for the CRAW form) does the same from
+a terminal. An Android
 app can copy the Spec's one-file
 [CrawPreview.kt](https://github.com/matthew777777/CinematicRAWStudio-Spec/blob/main/examples/android/CrawPreview.kt)
 and use no native code. For takes without a preview, decode a frame and draw it

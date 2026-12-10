@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// THMB previews: the stored JPEG comes back unchanged.
+// THMB previews: a stored JPEG comes back unchanged, a CRAW RGB one as its values.
 #include "common/Clip.h"
 #include "Crc32c.h"
 
@@ -30,6 +30,12 @@ int main() {
         const Bytes payload{std::istreambuf_iterator<char>(f), {}};
         check(!payload.empty(), "missing vectors");
         const Bytes picture{0xFF, 0xD8, 'a', 'p', 'p', 0xFF, 0xD9};
+        std::ifstream g(fs::path(CRAW_VECTORS_DIR) / "dense_thumbnail_rgb8.payload", std::ios::binary);
+        const Bytes rgbPicture{std::istreambuf_iterator<char>(g), {}};
+        check(!rgbPicture.empty(), "missing thumbnail vector");
+        std::vector<uint16_t> cells;
+        craw::decodeFrame(rgbPicture.data(), rgbPicture.size(), cells);
+        for (const bool rgb : {false, true})
         for (int mode = 0; mode < 4; ++mode) {  // 0 none, 1 good, 2 damaged, 3 good in a crashed take
             Bytes b{'C', 'R', 'A', 'W', 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0};
             const std::string meta = R"({"sensor":{"cfa":"GBRG","white_level":1023,"black_level":[64,64,64,64]}})";
@@ -38,7 +44,8 @@ int main() {
             if (mode) {
                 Bytes t;
                 le(t, 1000, 8);
-                t.insert(t.end(), picture.begin(), picture.end());
+                const Bytes& stored = rgb ? rgbPicture : picture;
+                t.insert(t.end(), stored.begin(), stored.end());
                 chunk(b, "THMB", t, mode != 2);
             }
             const size_t frameAt = b.size();
@@ -64,7 +71,13 @@ int main() {
             check(clip.reader().recovered() == (mode == 3), "unexpected recovery state");
             const bool embedded = mode == 1 || mode == 3;
             const auto jpeg = clip.reader().thumbnail();
-            check(Bytes(jpeg.begin(), jpeg.end()) == (embedded ? picture : Bytes{}), "thumbnail lookup");
+            check(Bytes(jpeg.begin(), jpeg.end()) == (embedded && !rgb ? picture : Bytes{}), "thumbnail lookup");
+            const craw::RgbImage image = clip.reader().thumbnailRgb();
+            check(image.width == (embedded && rgb ? 60u : 0u), "RGB thumbnail lookup");
+            for (size_t y = 0; y < image.height; ++y)
+                for (size_t x = 0; x < image.width; ++x)
+                    for (size_t c = 0; c < 3; ++c)
+                        check(image.rgb[3 * (y * 60 + x) + c] == cells[(2 * y + (c == 2)) * 120 + 2 * x + (c == 1)], "RGB thumbnail values");
         }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());
