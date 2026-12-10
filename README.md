@@ -69,7 +69,7 @@ CameraCalibration 1+2 with illuminants · AsShotNeutral · ISO · ExposureTime �
 CinemaDNG FrameRate + TimeCodes · lens-shading map as OpcodeList2 GainMap
 (one per CFA phase) · orientation only from an explicit capture `orientation`
 key (landscape video is never rotated by the sensor mount angle). Metadata is
-read from the SPEC.md META layout or the flat RawLens keys.
+read from the SPEC.md META layout or a flat key layout.
 
 ### FSKit module (macOS 26+, no FUSE)
 
