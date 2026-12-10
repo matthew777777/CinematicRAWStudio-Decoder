@@ -72,11 +72,6 @@ public:
     // Decoded CFA samples plus per-frame levels, white balance and lens shading.
     RawFrame frameRaw(size_t i, unsigned threads = 1) const;
 
-    // Picture for a gallery or file browser: the embedded THMB JPEG, else one
-    // rendered from the first readable frame (`maxEdge` applies to rendering
-    // only). Upright sRGB. Throws DecodeError when no frame can be decoded.
-    std::vector<uint8_t> previewJpeg(uint32_t maxEdge = 480, unsigned threads = 1) const;
-
     // Size of every padded DNG of this clip (all frames share dimensions).
     uint64_t paddedDngSize(uint32_t padTo) const;
     std::pair<uint32_t, uint32_t> frameSize() const { return {width_, height_}; }  // coded frame size

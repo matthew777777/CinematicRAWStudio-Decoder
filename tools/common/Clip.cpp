@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "Clip.h"
 
-#include <craw/Preview.h>
-
 #include <thread>
 #include <algorithm>
 #include <cmath>
@@ -333,43 +331,6 @@ RawFrame Clip::frameRaw(size_t i, unsigned threads) const {
         if (ok) { out.shadingColumns = cols; out.shadingRows = rows; out.shadingGains = std::move(g); }
     }
     return out;
-}
-
-std::vector<uint8_t> Clip::previewJpeg(uint32_t maxEdge, unsigned threads) const {
-    if (const auto jpeg = reader_.thumbnail(); !jpeg.empty()) return {jpeg.begin(), jpeg.end()};
-    for (size_t i = 0; i < std::min<size_t>(frameCount(), 8); ++i) {
-        RawFrame raw;
-        try {
-            raw = frameRaw(i, threads);
-        } catch (const DecodeError&) {
-            continue;  // damaged frame: the next one will do
-        }
-        PreviewDesc d;
-        d.width = raw.width;
-        d.height = raw.height;
-        d.cfa = raw.cfa;
-        d.black = raw.black;
-        d.white = raw.white;
-        // frameRaw reports 1,1,1 when the take has no white balance.
-        if (raw.neutral != std::array<double, 3>{1, 1, 1}) d.neutral = raw.neutral;
-        // Tungsten illuminants: A (17), 3, studio tungsten (24). Prefer the other matrix.
-        const bool warm1 = info_.illuminant1 == 17 || info_.illuminant1 == 3 || info_.illuminant1 == 24;
-        const auto& m = warm1 && info_.colorMatrix2.size() == 9 ? info_.colorMatrix2 : info_.colorMatrix1;
-        if (m.size() == 9) std::copy(m.begin(), m.end(), d.colorMatrix.begin());
-        d.orientation = info_.orientationDeg;
-        if (d.orientation == 0) {  // RawLens bursts store an EXIF code instead
-            const int exif = int(json::parseOrEmpty(reader_.metaJson())["exifOrientation"].num(1));
-            d.orientation = exif == 6 ? 90 : exif == 3 ? 180 : exif == 8 ? 270 : 0;
-        }
-        d.maxEdge = maxEdge;
-        if (raw.shadingGains.size() == size_t{raw.shadingColumns} * raw.shadingRows * 4) {
-            d.shading = raw.shadingGains.data();
-            d.shadingColumns = raw.shadingColumns;
-            d.shadingRows = raw.shadingRows;
-        }
-        return encodeJpeg(renderPreview(raw.pixels.data(), raw.width, d));
-    }
-    throw DecodeError("craw: no frame to preview");
 }
 
 void Clip::setPackedDng(bool on) {

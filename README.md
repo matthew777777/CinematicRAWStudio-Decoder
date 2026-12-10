@@ -88,13 +88,14 @@ mount.
 ```cpp
 craw::Reader r(fd, "take");                          // or a path
 std::string_view jpeg = r.thumbnail();               // embedded, upright sRGB; empty if none
-auto any = craw::tools::Clip(fd, "take").previewJpeg();  // embedded, else rendered from the first frame
 ```
 
 `craw_dec preview take.craw out.jpg` does the same from a terminal. An Android
-app that only needs embedded previews can copy the Spec's one-file
+app can copy the Spec's one-file
 [CrawPreview.kt](https://github.com/matthew777777/CinematicRAWStudio-Spec/blob/main/examples/android/CrawPreview.kt)
-and use no native code.
+and use no native code. For takes without a preview, decode a frame and draw it
+yourself, for example with the Encoder's
+[`examples/preview`](https://github.com/matthew777777/CinematicRAWStudio-Encoder/tree/main/examples/preview).
 
 ## Recording codec and audio compatibility
 
