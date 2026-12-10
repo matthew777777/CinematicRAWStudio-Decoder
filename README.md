@@ -132,6 +132,21 @@ Codec 4 and mixed-codec takes work through the shared decoder in `craw_dec`,
 see the sibling Spec's `results/codec4-20261028/REPORT.md` for measured costs.
 
 
+## Codec list for apps
+
+`<craw/CodecNames.h>` has every codec as a name/ID array. Build menus from it and
+new codecs appear when the library is updated:
+
+```cpp
+for (const craw::CodecInfo& c : craw::kCodecs)   // {"CRAW Dense", 5}, {"CRAW Live", 3}, ...
+    menu.add(c.name, c.id);
+craw::codecDisplayName(5);                       // "CRAW Dense"
+```
+
+Save the ID, not the name or the position. The array holds all codecs: ID 4 is too
+slow for live recording, and ID 6 is lossy and needs a noise model
+(`craw::setNoiseSteps`).
+
 ## Codec display names
 
 | ID | Display name | Historical names / aliases |
