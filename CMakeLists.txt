@@ -32,7 +32,7 @@ endif()
 
 if(CRAW_BUILD_TOOLS)
     add_executable(craw_dec tools/craw_dec.cpp)
-    target_link_libraries(craw_dec PRIVATE CrawClip)
+    target_link_libraries(craw_dec PRIVATE CRAW::Decoder)
 
     set(CRAW_ENCODER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../CinematicRAWStudio-Encoder"
         CACHE PATH "Encoder checkout for desktop compact tool")
