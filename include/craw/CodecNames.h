@@ -11,6 +11,7 @@ constexpr const char* codecDisplayName(uint8_t codec) {
         case 2: return "CRAW Live v1 — Legacy";
         case 3: return "CRAW Live";
         case 4: return "CRAW Compact — Offline";
+        case 6: return "CRAW Live VL — Visually Lossless";
         default: return "Unknown CRAW codec";
     }
 }

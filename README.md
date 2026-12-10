@@ -85,7 +85,8 @@ mount.
 
 ## Recording codec and audio compatibility
 
-Display names for IDs 1–4 are Balanced, Live v1 — Legacy, Live and Compact — Offline. Existing IDs
+Display names for IDs 1–4 and 6 are Balanced, Live v1 — Legacy, Live, Compact — Offline
+and Live VL. Codec 6 is lossy: it decodes to samples rounded below the sensor noise. Existing IDs
 are not reassigned to future codecs. “Fast” is historical naming; Compact is
 an offline mode, and neither name establishes a speed or compression ranking.
 See the [shared evidence and benchmark guide](https://github.com/matthew777777/CinematicRAWStudio-Spec/blob/main/BENCHMARKS.md)
@@ -135,6 +136,7 @@ see the sibling Spec's `results/codec4-20261028/REPORT.md` for measured costs.
 | 2 | **CRAW Live v1 — Legacy** | CRAW-Live, CRAW-Live v1, Live v1 |
 | 3 | **CRAW Live** | CRAW-Live v2, Live v2 |
 | 4 | **CRAW Compact — Offline** | CRAW-Compact, Desktop Compact |
+| 6 | **CRAW Live VL — Visually Lossless** (lossy) | — |
 
 These are display names. Codec IDs, encoded bytes, saved numeric preferences
 and legacy metadata strings retain their existing meanings. Existing recordings
@@ -151,4 +153,4 @@ not turn a 14-bit payload into 10-bit pixels. Packed CinemaDNG output keeps at
 least the encoded frame depth even when calibration metadata is lower. Valid
 per-frame dynamic black/white levels continue to override container defaults for
 development and DNG tags. No rescaling is needed to decode composed DCG samples.
-Shared `dcg14_gbrg_codec*` fixtures verify exact 14-bit decoding across all codecs.
+Shared `dcg14_gbrg_codec*` fixtures verify exact 14-bit decoding for codecs 1–4.
