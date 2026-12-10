@@ -3,7 +3,10 @@
 // craw_dec info   file.craw
 // craw_dec verify file.craw            decode every frame, check CRCs, JSON timing
 // craw_dec frames file.craw out_dir [FIRST[-LAST]]   write frame_NNNNNN.raw (uint16 LE)
+// craw_dec preview file.craw out.jpg [MAX_EDGE]   embedded preview, else rendered from the first frame
 #include <craw/Reader.h>
+
+#include "common/Clip.h"
 
 #include <algorithm>
 #include <chrono>
@@ -13,12 +16,23 @@
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: craw_dec info|verify|frames file.craw [out_dir]\n");
+        std::fprintf(stderr, "usage: craw_dec info|verify|frames|preview file.craw [out_dir|out.jpg]\n");
         return 2;
     }
     const std::string cmd = argv[1];
     const unsigned threads = std::max(1u, std::thread::hardware_concurrency());
     try {
+        if (cmd == "preview") {
+            if (argc < 4) { std::fprintf(stderr, "usage: craw_dec preview file.craw out.jpg [MAX_EDGE]\n"); return 2; }
+            const craw::tools::Clip clip(argv[2]);
+            const bool embedded = !clip.reader().thumbnail().empty();
+            const auto jpeg = clip.previewJpeg(argc > 4 ? static_cast<uint32_t>(std::stoul(argv[4])) : 480, threads);
+            std::FILE* f = std::fopen(argv[3], "wb");
+            const bool ok = f && std::fwrite(jpeg.data(), 1, jpeg.size(), f) == jpeg.size();
+            if (!f || std::fclose(f) != 0 || !ok) { std::fprintf(stderr, "craw_dec: cannot write %s\n", argv[3]); return 1; }
+            std::printf("%s: %zu bytes, %s\n", argv[3], jpeg.size(), embedded ? "embedded" : "rendered from a frame");
+            return 0;
+        }
         craw::Reader r(argv[2]);
         if (cmd == "info") {
             std::printf("meta: %s\nframes: %zu%s\n", r.metaJson().c_str(), r.frameCount(),

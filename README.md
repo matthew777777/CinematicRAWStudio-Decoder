@@ -83,6 +83,19 @@ and mounted; LibRaw (`dcraw_emu`) develops them; exiftool shows all tags;
 float32 stereo WAV reads correctly; sequential reads ~42 ms/frame through the
 mount.
 
+## Previews for galleries
+
+```cpp
+craw::Reader r(fd, "take");                          // or a path
+std::string_view jpeg = r.thumbnail();               // embedded, upright sRGB; empty if none
+auto any = craw::tools::Clip(fd, "take").previewJpeg();  // embedded, else rendered from the first frame
+```
+
+`craw_dec preview take.craw out.jpg` does the same from a terminal. An Android
+app that only needs embedded previews can copy the Spec's one-file
+[CrawPreview.kt](https://github.com/matthew777777/CinematicRAWStudio-Spec/blob/main/examples/android/CrawPreview.kt)
+and use no native code.
+
 ## Recording codec and audio compatibility
 
 Display names for IDs 1–4 and 6 are Balanced, Live v1 — Legacy, Live, Compact — Offline

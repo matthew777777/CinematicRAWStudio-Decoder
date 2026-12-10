@@ -32,7 +32,7 @@ endif()
 
 if(CRAW_BUILD_TOOLS)
     add_executable(craw_dec tools/craw_dec.cpp)
-    target_link_libraries(craw_dec PRIVATE CRAW::Decoder)
+    target_link_libraries(craw_dec PRIVATE CrawClip)
 
     set(CRAW_ENCODER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../CinematicRAWStudio-Encoder"
         CACHE PATH "Encoder checkout for desktop compact tool")
@@ -134,6 +134,11 @@ if(CRAW_BUILD_TESTS)
         target_compile_definitions(craw_dcg14_tests PRIVATE CRAW_VECTORS_DIR="${CRAW_SPEC_DIR}/vectors")
         target_link_libraries(craw_dcg14_tests PRIVATE CrawClip)
         add_test(NAME dcg14 COMMAND craw_dcg14_tests)
+        add_executable(craw_preview_tests tests/PreviewTests.cpp)
+        target_include_directories(craw_preview_tests PRIVATE tools src)
+        target_compile_definitions(craw_preview_tests PRIVATE CRAW_VECTORS_DIR="${CRAW_SPEC_DIR}/vectors")
+        target_link_libraries(craw_preview_tests PRIVATE CrawClip)
+        add_test(NAME preview COMMAND craw_preview_tests)
     endif()
 endif()
 
