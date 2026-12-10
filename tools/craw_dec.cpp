@@ -3,7 +3,8 @@
 // craw_dec info   file.craw
 // craw_dec verify file.craw            decode every frame, check CRCs, JSON timing
 // craw_dec frames file.craw out_dir [FIRST[-LAST]]   write frame_NNNNNN.raw (uint16 LE)
-// craw_dec preview file.craw out.jpg      write the embedded preview
+// craw_dec preview file.craw out.jpg      write the embedded JPEG preview
+// craw_dec preview file.craw out.ppm      write the embedded CRAW RGB preview
 #include <craw/Reader.h>
 
 #include <algorithm>
@@ -14,21 +15,31 @@
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: craw_dec info|verify|frames|preview file.craw [out_dir|out.jpg]\n");
+        std::fprintf(stderr, "usage: craw_dec info|verify|frames|preview file.craw [out_dir|out.jpg|out.ppm]\n");
         return 2;
     }
     const std::string cmd = argv[1];
     const unsigned threads = std::max(1u, std::thread::hardware_concurrency());
     try {
         if (cmd == "preview") {
-            if (argc < 4) { std::fprintf(stderr, "usage: craw_dec preview file.craw out.jpg\n"); return 2; }
+            if (argc < 4) { std::fprintf(stderr, "usage: craw_dec preview file.craw out.jpg|out.ppm\n"); return 2; }
             const craw::Reader r(argv[2]);
-            const auto jpeg = r.thumbnail();
-            if (jpeg.empty()) { std::fprintf(stderr, "craw_dec: %s has no embedded preview\n", argv[2]); return 1; }
+            const std::string name = argv[3];
+            const bool wantRgb = name.size() > 4 && name.compare(name.size() - 4, 4, ".ppm") == 0;
+            std::string ppm;
+            if (wantRgb) {
+                const craw::RgbImage im = r.thumbnailRgb();
+                if (im.width) {
+                    ppm = "P6\n" + std::to_string(im.width) + " " + std::to_string(im.height) + "\n255\n";
+                    ppm.append(im.rgb.begin(), im.rgb.end());
+                }
+            }
+            const std::string_view picture = wantRgb ? std::string_view(ppm) : r.thumbnail();
+            if (picture.empty()) { std::fprintf(stderr, "craw_dec: %s has no embedded %s preview\n", argv[2], wantRgb ? "CRAW RGB" : "JPEG"); return 1; }
             std::FILE* f = std::fopen(argv[3], "wb");
-            const bool ok = f && std::fwrite(jpeg.data(), 1, jpeg.size(), f) == jpeg.size();
+            const bool ok = f && std::fwrite(picture.data(), 1, picture.size(), f) == picture.size();
             if (!f || std::fclose(f) != 0 || !ok) { std::fprintf(stderr, "craw_dec: cannot write %s\n", argv[3]); return 1; }
-            std::printf("%s: %zu bytes\n", argv[3], jpeg.size());
+            std::printf("%s: %zu bytes\n", argv[3], picture.size());
             return 0;
         }
         craw::Reader r(argv[2]);
