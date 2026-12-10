@@ -133,7 +133,7 @@ void activity(const uint16_t* u, uint32_t w, uint16_t* m, uint16_t* out) {
     for (; x < w; x += 8)
         vst1q_u16(out + x, vaddq_u16(vshlq_n_u16(vld1q_u16(m + x), 1), vaddq_u16(vld1q_u16(m + x - 1), vld1q_u16(m + x + 1))));
 #endif
-    for (; x < w; ++x) out[x] = uint16_t(2 * m[x] + m[ptrdiff_t{x} - 1] + m[x + 1]);
+    for (; x < w; ++x) out[x] = uint16_t(2 * m[x] + m[static_cast<ptrdiff_t>(x) - 1] + m[x + 1]);
 }
 
 void readRow(const Bits& b, uint64_t* pos, const uint8_t* k, uint32_t w, uint16_t* u) {
