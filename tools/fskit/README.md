@@ -1,5 +1,8 @@
 # crawfs — FSKit module (macOS 26+)
 
+This is the optional macOS-native mount implementation for users who want a CRAW take to appear as a folder of CinemaDNG frames without installing FUSE. It is separate from the cross-platform `craw_mount` tool. FSKit requires a supported macOS version, an appropriately provisioned Apple signing identity and the entitlement described below. If those prerequisites are unavailable, use `craw2dng` to export ordinary files or the FUSE mount where supported.
+
+
 Mounts a `.CRAW` take as a CinemaDNG folder without FUSE (an FSKit unary
 file system on an `FSPathURLResource`):
 
