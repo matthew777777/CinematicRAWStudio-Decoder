@@ -320,6 +320,18 @@ size_t Clip::readWav(uint64_t offset, uint8_t* dst, size_t len) const {
     return done;
 }
 
+RawFrame Clip::frameMeta(size_t i) const {
+    const FrameRecord rec = reader_.frame(i);
+    RawFrame out;
+    const FrameInfo fi = probeFrame(rec.payload, rec.payloadSize);
+    out.width = fi.width;
+    out.height = fi.height;
+    out.cfa = static_cast<int>(fi.cfa);
+    out.timestampNs = rec.timestampNs;
+    fillFrameMeta(json::parseOrEmpty(rec.metaJson), out);
+    return out;
+}
+
 RawFrame Clip::frameRaw(size_t i, unsigned threads) const {
     const FrameRecord rec = reader_.frame(i);
     RawFrame out;
@@ -328,7 +340,11 @@ RawFrame Clip::frameRaw(size_t i, unsigned threads) const {
     out.height = fi.height;
     out.cfa = static_cast<int>(fi.cfa);
     out.timestampNs = rec.timestampNs;
-    const json::Value fm = json::parseOrEmpty(rec.metaJson);
+    fillFrameMeta(json::parseOrEmpty(rec.metaJson), out);
+    return out;
+}
+
+void Clip::fillFrameMeta(const json::Value& fm, RawFrame& out) const {
     out.black = info_.black;
     if (auto dyn = numbers(fm["dynamicBlackLevel"]); dyn.size() == 4) std::copy(dyn.begin(), dyn.end(), out.black.begin());
     else if (auto dyn = numbers(fm["dynamic_black_level"]); dyn.size() == 4) std::copy(dyn.begin(), dyn.end(), out.black.begin());
@@ -363,7 +379,6 @@ RawFrame Clip::frameRaw(size_t i, unsigned threads) const {
         }
         if (ok) { out.shadingColumns = cols; out.shadingRows = rows; out.shadingGains = std::move(g); }
     }
-    return out;
 }
 
 void Clip::setPackedDng(bool on) {
