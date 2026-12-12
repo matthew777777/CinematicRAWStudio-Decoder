@@ -90,6 +90,27 @@ std::vector<double> numbers(const json::Value& v) {
     return out;
 }
 
+// As-shot neutral (camera RGB of white) from frame metadata. Recordings spell
+// it asShotNeutral (3 numbers); PhotonCamera writes as_shot_neutral
+// (SENSOR_NEUTRAL_COLOR_POINT rationals, R/G/B) and awb_gains as a second
+// source, from which the neutral derives as green-normalized camera gains.
+bool frameNeutral(const json::Value& fm, std::array<double, 3>& out) {
+    for (const char* key : {"asShotNeutral", "as_shot_neutral"}) {
+        const auto n = numbers(fm[key]);
+        if (n.size() == 3 && n[0] > 0 && n[1] > 0 && n[2] > 0) { out = {n[0], n[1], n[2]}; return true; }
+        if (n.size() == 4 && n[0] > 0 && n[1] > 0 && n[2] > 0 && n[3] > 0) {
+            out = {n[0], (n[1] + n[2]) / 2, n[3]}; return true;
+        }
+    }
+    const auto g = numbers(fm["awb_gains"]);  // RggbChannelVector [R, Gr, Gb, B]
+    if (g.size() == 4 && g[0] > 0 && g[1] > 0 && g[2] > 0 && g[3] > 0) {
+        const double green = (g[1] + g[2]) / 2;
+        out = {green / g[0], 1.0, green / g[3]};
+        return true;
+    }
+    return false;
+}
+
 int cfaFromName(const std::string& s) {
     std::string l;
     for (char c : s) l += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -164,12 +185,18 @@ void Clip::init() {
     info_.calibration2 = pick("calibration2", "calibrationMatrix2");
     info_.illuminant1 = int(sensor["illuminant1"].num(meta["referenceIlluminant1"].num(21)));
     info_.illuminant2 = int(sensor["illuminant2"].num(meta["referenceIlluminant2"].num(17)));
+    // Still bursts record one container white point instead of per-frame neutrals.
+    if (auto wp = numbers(sensor["white_point"]); wp.size() == 3 && wp[0] > 0 && wp[1] > 0 && wp[2] > 0) {
+        info_.neutral = {wp[0], wp[1], wp[2]};
+        info_.neutralKnown = true;
+    }
     // Capture orientation only: sensorOrientation describes the sensor mount,
     // and landscape video frames are already upright.
     info_.orientationDeg = int(meta["orientation"].num(meta["video"]["orientation"].num(0)));
 
-    // Timing.
-    if (video["fps_num"].isNumber()) {
+    // Timing. Still bursts record fps_num 0 (no frame rate applies); treat
+    // that as absent rather than a zero rate.
+    if (video["fps_num"].num(0) > 0) {
         info_.fpsNum = video["fps_num"].num(30);
         info_.fpsDen = std::max(1.0, video["fps_den"].num(1));
     } else {
@@ -304,12 +331,18 @@ RawFrame Clip::frameRaw(size_t i, unsigned threads) const {
     const json::Value fm = json::parseOrEmpty(rec.metaJson);
     out.black = info_.black;
     if (auto dyn = numbers(fm["dynamicBlackLevel"]); dyn.size() == 4) std::copy(dyn.begin(), dyn.end(), out.black.begin());
-    out.white = fm["dynamicWhiteLevel"].num(info_.white);
-    if (auto n = numbers(fm["asShotNeutral"]); n.size() == 3 && n[0] > 0 && n[1] > 0 && n[2] > 0)
-        out.neutral = {n[0], n[1], n[2]};
+    else if (auto dyn = numbers(fm["dynamic_black_level"]); dyn.size() == 4) std::copy(dyn.begin(), dyn.end(), out.black.begin());
+    out.white = fm["dynamicWhiteLevel"].num(fm["dynamic_white_level"].num(info_.white));
+    out.neutral = info_.neutral;
+    std::array<double, 3> neutral;
+    if (frameNeutral(fm, neutral)) out.neutral = neutral;
     out.iso = fm["iso"].num(0);
-    const double et = fm["exposureTime"].num(0);
-    out.exposureSeconds = et > 1000 ? et / 1e9 : et;
+    if (fm["exposureTime"].isNumber()) {
+        const double et = fm["exposureTime"].num(0);
+        out.exposureSeconds = et > 1000 ? et / 1e9 : et;
+    } else {
+        out.exposureSeconds = fm["exposure_ns"].num(0) * 1e-9;
+    }
     if (fm["lshd_ref"].isNumber()) {
         const auto it = shading_.find(static_cast<uint32_t>(fm["lshd_ref"].num()));
         if (it != shading_.end()) {
@@ -498,7 +531,8 @@ std::vector<uint8_t> Clip::frameDng(size_t i, uint32_t padTo, unsigned threads) 
     ifd.ascii(50708, info_.uniqueModel);
     std::vector<double> black(info_.black.begin(), info_.black.end());
     if (auto dyn = numbers(fm["dynamicBlackLevel"]); dyn.size() == 4) black = dyn;
-    const auto whiteLevel = static_cast<uint32_t>(fm["dynamicWhiteLevel"].num(info_.white));
+    else if (auto dyn = numbers(fm["dynamic_black_level"]); dyn.size() == 4) black = dyn;
+    const auto whiteLevel = static_cast<uint32_t>(fm["dynamicWhiteLevel"].num(fm["dynamic_white_level"].num(info_.white)));
     if (rgb) {
         // One black/white level per sample (BlackLevelRepeatDim 1x1).
         const double b = (black[0] + black[1] + black[2] + black[3]) / 4;
@@ -515,7 +549,9 @@ std::vector<uint8_t> Clip::frameDng(size_t i, uint32_t padTo, unsigned threads) 
     if (info_.colorMatrix2.size() == 9) ifd.rationals(50722, info_.colorMatrix2, true);
     if (info_.calibration1.size() == 9) ifd.rationals(50723, info_.calibration1, true);
     if (info_.calibration2.size() == 9) ifd.rationals(50724, info_.calibration2, true);
-    if (auto n = numbers(fm["asShotNeutral"]); n.size() == 3) ifd.rationals(50728, n, false);
+    std::array<double, 3> neutral;
+    if (frameNeutral(fm, neutral)) ifd.rationals(50728, {neutral[0], neutral[1], neutral[2]}, false);
+    else if (info_.neutralKnown) ifd.rationals(50728, {info_.neutral[0], info_.neutral[1], info_.neutral[2]}, false);
     ifd.shorts(50778, {static_cast<uint16_t>(info_.illuminant1)});
     if (info_.colorMatrix2.size() == 9) ifd.shorts(50779, {static_cast<uint16_t>(info_.illuminant2)});
     if (info_.forwardMatrix1.size() == 9) ifd.rationals(50964, info_.forwardMatrix1, true);
