@@ -74,6 +74,11 @@ public:
     // Decoded CFA samples plus per-frame levels, white balance and lens shading.
     RawFrame frameRaw(size_t i, unsigned threads = 1) const;
 
+    // Per-frame levels, white balance and lens shading only; pixels stay
+    // encoded. For open-time metadata (ISO, neutral) that must not pay a
+    // full frame decode. Width/height/cfa come from the frame header.
+    RawFrame frameMeta(size_t i) const;
+
     // Size of every padded DNG of this clip (all frames share dimensions).
     uint64_t paddedDngSize(uint32_t padTo) const;
     std::pair<uint32_t, uint32_t> frameSize() const { return {width_, height_}; }  // coded frame size
@@ -103,6 +108,7 @@ public:
 private:
     unsigned codedBitDepth_ = 16;
     void init();
+    void fillFrameMeta(const json::Value& fm, RawFrame& out) const;
     struct AudioPart { uint64_t wavOffset; const uint8_t* data; size_t size; };
     struct Shading { uint16_t columns = 0, rows = 0; std::vector<float> gains; };
 
