@@ -13,6 +13,10 @@
 #include <mutex>
 #include <thread>
 
+#if defined(_MSC_VER)
+#include <stdlib.h>  // _byteswap_uint64(), used by byteswap64() below
+#endif
+
 namespace craw {
 namespace {
 
@@ -36,6 +40,21 @@ constexpr auto kInverse = [] {
 
 uint16_t rd16(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
 uint32_t rd32(const uint8_t* p) { return uint32_t(p[0]) | p[1] << 8 | p[2] << 16 | uint32_t(p[3]) << 24; }
+
+// Byte-swap `v`. __builtin_bswap64() is a GCC/Clang intrinsic that MSVC does
+// not have, and MSVC still name-checks it inside a discarded `if constexpr`
+// branch, so call sites go through here instead (error C3861 on Windows).
+inline uint64_t byteswap64(uint64_t v) {
+#if defined(_MSC_VER)
+    return _byteswap_uint64(v);
+#elif defined(__GNUC__) || defined(__clang__)
+    return __builtin_bswap64(v);
+#else
+    return (v >> 56) | ((v >> 40) & 0xFF00ull) | ((v >> 24) & 0xFF0000ull) | ((v >> 8) & 0xFF000000ull) |
+           ((v << 8) & 0xFF00000000ull) | ((v << 24) & 0xFF0000000000ull) | ((v << 40) & 0xFF000000000000ull) |
+           (v << 56);
+#endif
+}
 
 // MSB-first reader. Reading past the end yields zero bits and sets `overrun`,
 // which the caller turns into a DecodeError.
@@ -147,7 +166,7 @@ inline void unpackFields(const uint8_t* data, const uint8_t* end, uint32_t* dst,
             const size_t bp = size_t{i} * w;
             uint64_t v;
             std::memcpy(&v, data + (bp >> 3), 8);
-            if constexpr (std::endian::native == std::endian::big) v = __builtin_bswap64(v);
+            if constexpr (std::endian::native == std::endian::big) v = byteswap64(v);
             dst[i] = static_cast<uint32_t>(v >> (bp & 7)) & mask;
         }
         return;

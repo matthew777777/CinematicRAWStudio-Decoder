@@ -12,6 +12,11 @@ option(CRAW_FUZZ "Build libFuzzer target (clang)" OFF)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif()
+if(MSVC)
+    # Sources are UTF-8 (codec names in CodecNames.h); without this MSVC reads
+    # them in the ANSI code page and mojibakes those strings.
+    add_compile_options(/utf-8)
+endif()
 
 add_library(CrawDecoder src/Decoder.cpp src/Dense.cpp src/Reader.cpp)
 add_library(CRAW::Decoder ALIAS CrawDecoder)
