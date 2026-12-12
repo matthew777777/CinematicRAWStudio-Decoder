@@ -24,6 +24,8 @@ struct ClipInfo {
     std::array<double, 4> black{0, 0, 0, 0};  // 2x2 row-major
     double white = 65535;
     std::vector<double> colorMatrix1, colorMatrix2, forwardMatrix1, forwardMatrix2, calibration1, calibration2;
+    std::array<double, 3> neutral{1, 1, 1};  // container white_point (camera RGB of white), if recorded
+    bool neutralKnown = false;
     int illuminant1 = 21, illuminant2 = 17;
     int orientationDeg = 0;
     double fpsNum = 30, fpsDen = 1;
