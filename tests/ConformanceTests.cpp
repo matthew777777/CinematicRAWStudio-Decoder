@@ -45,7 +45,8 @@ int main(int argc, char** argv) {
                 ok = false;
             }
         }
-        // Every single-byte corruption must throw (CRC or structural check).
+        // Every single-byte corruption must throw (CRC or structural check),
+        // on one thread and with the frame CRC split into bands on several.
         // Frames without a frame CRC rely on the container's chunk CRC32C
         // (checked by Reader), so only structural rejection is required here.
         const bool hasCrc = craw::probeFrame(payload.data(), payload.size()).hasCrc;
@@ -53,10 +54,12 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < payload.size(); i += std::max<size_t>(1, payload.size() / 512)) {
             auto bad = payload;
             bad[i] ^= 0x5A;
-            try {
-                craw::decodeFrame(bad.data(), bad.size(), out, 1);
-                if (out != expect && hasCrc) ++silent;
-            } catch (const craw::DecodeError&) {
+            for (unsigned threads : {1u, 3u}) {
+                try {
+                    craw::decodeFrame(bad.data(), bad.size(), out, threads);
+                    if (out != expect && hasCrc) ++silent;
+                } catch (const craw::DecodeError&) {
+                }
             }
         }
         // Truncations must throw.
