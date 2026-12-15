@@ -135,7 +135,7 @@ private:
     std::vector<AudioPart> audioParts_;
     std::vector<uint8_t> wavHeader_;
     std::map<uint32_t, Shading> shading_;
-    json::Value noiseModels_, noiseProfile_;  // META sensor.noise_models / noise_profile (SPEC 2.1)
+    json::Value noiseModel_, noiseProfile_;  // META sensor.noise_model / noise_profile (SPEC 2.1)
     std::vector<std::array<uint32_t, 2>> hotPixels_;  // META sensor.hot_pixels (SPEC 2.2)
     uint32_t width_ = 0, height_ = 0;
     bool rgb_ = false;  // frames carry RGB cells (SPEC 3.8)

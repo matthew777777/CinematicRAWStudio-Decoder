@@ -96,16 +96,37 @@ int main() {
         }
         {  // ISO table: interpolated, clamped at the ends; a malformed frame model is ignored.
             const std::string meta = R"({"sensor":{)" + sensor +
-                R"(,"noise_models":[{"iso":100,"read_var":1,"gain":0.1},{"iso":400,"read_var":4,"gain":0.4,"source":"estimated"}]}})";
-            for (const auto& [fm, rv, src] : {std::tuple{std::string(R"({"iso":200,"noise_model":{"read_var":-1,"gain":1}})"), 2.0, "platform"},
-                                              std::tuple{std::string(R"({"iso":50})"), 1.0, "platform"},
-                                              std::tuple{std::string(R"({"iso":800})"), 4.0, "estimated"}}) {
+                R"(,"noise_model":{"type":"iso_table","source":"estimated","entries":[{"iso":100,"read_var":1,"gain":0.1},{"iso":400,"read_var":4,"gain":0.4}]}}})";
+            for (const auto& [fm, rv] : {std::pair{std::string(R"({"iso":200,"noise_model":{"read_var":-1,"gain":1}})"), 2.0},
+                                         std::pair{std::string(R"({"iso":50,"noise_model":{"type":"spline"}})"), 1.0},
+                                         std::pair{std::string(R"({"iso":800})"), 4.0}}) {
                 const auto path = take(meta, fm);
                 const auto f = craw::tools::Clip(path.string()).frameMeta(0);
-                check(f.noise.valid && near(f.noise.readVar[0], rv) && near(f.noise.gain[2], rv / 10) && f.noise.source == src,
-                      "noise_models");
+                check(f.noise.valid && near(f.noise.readVar[0], rv) && near(f.noise.gain[2], rv / 10) && f.noise.source == "estimated",
+                      "iso_table");
                 fs::remove(path);
             }
+        }
+        {  // Generator (Android noise modeler), normalised; digital gain above max_analog_iso; needs iso.
+            const std::string meta = R"({"sensor":{)" + sensor +
+                R"(,"noise_model":{"type":"generator","scale_a":2e-6,"scale_b":[-1e-5,-1e-5,-1e-5,-1e-5],"offset_a":1e-12,"offset_b":2e-7,"max_analog_iso":800}}})";
+            const double r = 16383 - 1024;
+            for (const auto& [iso, d] : {std::pair{400.0, 1.0}, std::pair{1600.0, 2.0}}) {
+                const auto path = take(meta, R"({"iso":)" + std::to_string(int(iso)) + "}");
+                const auto f = craw::tools::Clip(path.string()).frameMeta(0);
+                check(f.noise.valid && near(f.noise.gain[1], (2e-6 * iso - 1e-5) * r) &&
+                      near(f.noise.readVar[3], (1e-12 * iso * iso + 2e-7 * d * d) * r * r) && f.noise.source == "platform",
+                      "generator");
+                fs::remove(path);
+            }
+            const auto path = take(meta, "{}");
+            check(!craw::tools::Clip(path.string()).frameMeta(0).noise.valid, "generator needs iso");
+            fs::remove(path);
+            const auto unitsPath = take(R"({"sensor":{)" + sensor + "}}",
+                                        R"({"noise_model":{"units":"normalized","read_var":1e-6,"gain":1e-3}})");
+            const auto u = craw::tools::Clip(unitsPath.string()).frameMeta(0);
+            check(u.noise.valid && near(u.noise.gain[0], 1e-3 * r) && near(u.noise.readVar[0], 1e-6 * r * r), "normalized units");
+            fs::remove(unitsPath);
         }
         {  // Noise profile (frame, flat spelling) converted to codes; no hot pixels: no opcode.
             const auto path = take(R"({"sensor":{)" + sensor + "}}",

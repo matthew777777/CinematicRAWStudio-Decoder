@@ -133,27 +133,88 @@ std::array<int, 4> colourPositions(int cfa) {
 // ---- SPEC 2.1 noise model and 2.2 hot pixels --------------------------------
 // Malformed values count as absent: optional metadata never fails a frame.
 
-// A number, or 4 numbers (cell order), all >= 0.
-bool cells(const json::Value& v, std::array<double, 4>& out) {
+// A number, or 4 numbers (cell order); all >= 0 unless `anySign`.
+bool cells(const json::Value& v, std::array<double, 4>& out, bool anySign = false) {
     if (v.isNumber()) {
-        if (v.n < 0) return false;
+        if (!anySign && v.n < 0) return false;
         out.fill(v.n);
         return true;
     }
     if (!v.isArray() || v.size() != 4) return false;
     for (size_t i = 0; i < 4; ++i) {
-        if (!v[i].isNumber() || v[i].n < 0) return false;
+        if (!v[i].isNumber() || (!anySign && v[i].n < 0)) return false;
         out[i] = v[i].n;
     }
     return true;
 }
 
-bool noiseFrom(const json::Value& m, const std::array<double, 4>& black, FrameNoise& out) {
+// Normalised (DNG NoiseProfile: read_var = O, gain = S) -> codes.
+bool toCodes(FrameNoise& n, double white) {
+    for (size_t i = 0; i < 4; ++i) {
+        const double range = white - n.black[i];
+        if (!(range > 0)) return false;
+        n.gain[i] *= range;
+        n.readVar[i] *= range * range;
+    }
+    return true;
+}
+
+// SPEC 2.1: one model of type single, iso_table or generator, at the frame's
+// `iso` (NaN: none) -> codes. False when absent, malformed or not evaluable.
+bool evaluateNoise(const json::Value& m, double iso, const std::array<double, 4>& black, double white, FrameNoise& out) {
     if (!m.isObject()) return false;
+    const std::string type = m["type"].str("single"), units = m["units"].str("codes");
+    if (units != "codes" && units != "normalized") return false;
     FrameNoise n;
     n.black = black;
-    if (!cells(m["read_var"], n.readVar) || !cells(m["gain"], n.gain)) return false;
     if (!m["black"].isNull() && !cells(m["black"], n.black)) return false;
+    bool normalized = units == "normalized";
+    if (type == "single") {
+        if (!cells(m["read_var"], n.readVar) || !cells(m["gain"], n.gain)) return false;
+    } else if (type == "iso_table") {
+        const json::Value& entries = m["entries"];
+        if (!entries.isArray() || entries.size() == 0 || std::isnan(iso)) return false;
+        struct Row { double iso; std::array<double, 4> readVar, gain, black; };
+        std::vector<Row> rows;
+        for (const auto& e : entries.a) {
+            Row r{e["iso"].num(NAN), {}, {}, n.black};
+            if (!e["iso"].isNumber() || (!rows.empty() && r.iso <= rows.back().iso)) return false;
+            if (!cells(e["read_var"], r.readVar) || !cells(e["gain"], r.gain)) return false;
+            if (!e["black"].isNull() && !cells(e["black"], r.black)) return false;
+            rows.push_back(r);
+        }
+        size_t j = 0;
+        while (j < rows.size() && rows[j].iso <= iso) ++j;
+        if (j == 0 || j == rows.size()) {
+            const Row& r = rows[j ? j - 1 : 0];
+            n.readVar = r.readVar; n.gain = r.gain; n.black = r.black;
+        } else {
+            const Row& r0 = rows[j - 1];
+            const Row& r1 = rows[j];
+            const double t = (iso - r0.iso) / (r1.iso - r0.iso);
+            n.black = r0.black;
+            for (size_t k = 0; k < 4; ++k) {
+                n.readVar[k] = r0.readVar[k] + t * (r1.readVar[k] - r0.readVar[k]);
+                n.gain[k] = r0.gain[k] + t * (r1.gain[k] - r0.gain[k]);
+            }
+        }
+    } else if (type == "generator") {
+        // Android camera noise modeler (CameraITS dng_noise_model), normalised.
+        std::array<double, 4> sa, sb, oa, ob;
+        const double top = m["max_analog_iso"].num(0);
+        if (!cells(m["scale_a"], sa, true) || !cells(m["scale_b"], sb, true) || !cells(m["offset_a"], oa, true) ||
+            !cells(m["offset_b"], ob, true) || !(top > 0) || std::isnan(iso) || iso < 0)
+            return false;
+        const double d = std::max(1.0, iso / top);
+        for (size_t k = 0; k < 4; ++k) {
+            n.gain[k] = std::max(0.0, sa[k] * iso + sb[k]);
+            n.readVar[k] = std::max(0.0, oa[k] * iso * iso + ob[k] * d * d);
+        }
+        normalized = true;
+    } else {
+        return false;
+    }
+    if (normalized && !toCodes(n, white)) return false;
     n.source = m["source"].str();
     if (n.source != "measured" && n.source != "estimated") n.source = "platform";
     n.valid = true;
@@ -234,7 +295,7 @@ void Clip::init() {
     if (black.size() == 1) black.assign(4, black[0]);
     if (black.size() == 4) std::copy(black.begin(), black.end(), info_.black.begin());
     info_.white = sensor["white_level"].num(meta["whiteLevel"].num(info_.white));
-    noiseModels_ = sensor["noise_models"];
+    noiseModel_ = sensor["noise_model"];
     noiseProfile_ = sensor["noise_profile"].isArray() ? sensor["noise_profile"] : meta["noiseProfile"];
     appendHotPixels(sensor["hot_pixels"], hotPixels_);
     auto pick = [&](const char* spec, const char* flat) {
@@ -447,41 +508,13 @@ void Clip::fillFrameMeta(const json::Value& fm, RawFrame& out) const {
     fillHotPixels(fm, out);
 }
 
-// SPEC 2.1: the frame's own model, else META noise_models at the frame's ISO,
-// else the noise profile (frame, then META) converted to codes.
+// SPEC 2.1: the frame's own model, else the take's model (META) at the
+// frame's ISO, else the noise profile (frame, then META) converted to codes.
 void Clip::fillNoise(const json::Value& fm, RawFrame& out) const {
     out.noise = {};
-    if (noiseFrom(fm["noise_model"], out.black, out.noise)) return;
-    if (noiseModels_.isArray() && noiseModels_.size() > 0 && fm["iso"].isNumber()) {
-        const double iso = fm["iso"].n;
-        std::vector<std::pair<double, FrameNoise>> table;
-        bool ok = true;
-        for (const auto& e : noiseModels_.a) {
-            FrameNoise n;
-            if (!e["iso"].isNumber() || !noiseFrom(e, out.black, n) || (!table.empty() && e["iso"].n <= table.back().first)) {
-                ok = false;
-                break;
-            }
-            table.emplace_back(e["iso"].n, n);
-        }
-        if (ok) {
-            size_t j = 0;
-            while (j < table.size() && table[j].first <= iso) ++j;
-            if (j == 0 || j == table.size()) {
-                out.noise = table[j ? j - 1 : 0].second;
-                return;
-            }
-            const auto& [i0, m0] = table[j - 1];
-            const auto& [i1, m1] = table[j];
-            const double t = (iso - i0) / (i1 - i0);
-            out.noise = m0;
-            for (size_t k = 0; k < 4; ++k) {
-                out.noise.readVar[k] = m0.readVar[k] + t * (m1.readVar[k] - m0.readVar[k]);
-                out.noise.gain[k] = m0.gain[k] + t * (m1.gain[k] - m0.gain[k]);
-            }
-            return;
-        }
-    }
+    const double iso = fm["iso"].isNumber() ? fm["iso"].n : NAN;
+    for (const json::Value* m : {&fm["noise_model"], &noiseModel_})
+        if (evaluateNoise(*m, iso, out.black, out.white, out.noise)) return;
     std::array<std::array<double, 2>, 4> pairs;
     for (const json::Value* p : {&fm["noise_profile"], &fm["noiseProfile"], &noiseProfile_}) {
         if (!profilePairs(*p, pairs)) continue;
