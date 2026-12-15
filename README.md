@@ -71,7 +71,7 @@ The output contains a numbered CinemaDNG sequence and a WAV file. Optional argum
 craw2dng take.craw exports/ --frames 0-99 --threads 4
 ```
 
-The exporter writes the recorded RAW samples and capture calibration into DNG metadata. Bayer footage remains CFA data; the exporter does not apply a creative grade. Audio is written as integer PCM, preserving 16- and 24-bit integer source precision and converting float audio to 24-bit PCM. The WAV includes Broadcast Wave timecode.
+The exporter writes the recorded RAW samples and capture calibration into DNG metadata. Bayer footage remains CFA data; the exporter does not apply a creative grade. A recorded noise model (SPEC.md §2.1) becomes the DNG `NoiseProfile`, and recorded hot pixels (§2.2) become an optional `FixBadPixelsList` opcode: the pixel values themselves are unchanged. `Clip::frameRaw` returns both as `RawFrame::noise` and `RawFrame::hotPixels`. Audio is written as integer PCM, preserving 16- and 24-bit integer source precision and converting float audio to 24-bit PCM. The WAV includes Broadcast Wave timecode.
 
 In DaVinci Resolve, import the DNG sequence and WAV separately and place them at the same timeline start. Set the timeline frame rate to the recorded rate before editing. The [Getting started guide](https://github.com/matthew777777/CinematicRAWStudio-Spec/blob/main/GETTING_STARTED.md) walks through the workflow.
 

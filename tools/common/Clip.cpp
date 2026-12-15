@@ -12,7 +12,7 @@ namespace {
 
 // ---- little-endian TIFF/DNG builder ----------------------------------------
 
-enum TiffType : uint16_t { BYTE = 1, ASCII = 2, SHORT = 3, LONG = 4, RATIONAL = 5, UNDEFINED = 7, SRATIONAL = 10 };
+enum TiffType : uint16_t { BYTE = 1, ASCII = 2, SHORT = 3, LONG = 4, RATIONAL = 5, UNDEFINED = 7, SRATIONAL = 10, DOUBLE = 12 };
 
 struct Entry {
     uint16_t tag, type;
@@ -130,6 +130,67 @@ std::array<int, 4> colourPositions(int cfa) {
     return {rp, gr, gb, bp};
 }
 
+// ---- SPEC 2.1 noise model and 2.2 hot pixels --------------------------------
+// Malformed values count as absent: optional metadata never fails a frame.
+
+// A number, or 4 numbers (cell order), all >= 0.
+bool cells(const json::Value& v, std::array<double, 4>& out) {
+    if (v.isNumber()) {
+        if (v.n < 0) return false;
+        out.fill(v.n);
+        return true;
+    }
+    if (!v.isArray() || v.size() != 4) return false;
+    for (size_t i = 0; i < 4; ++i) {
+        if (!v[i].isNumber() || v[i].n < 0) return false;
+        out[i] = v[i].n;
+    }
+    return true;
+}
+
+bool noiseFrom(const json::Value& m, const std::array<double, 4>& black, FrameNoise& out) {
+    if (!m.isObject()) return false;
+    FrameNoise n;
+    n.black = black;
+    if (!cells(m["read_var"], n.readVar) || !cells(m["gain"], n.gain)) return false;
+    if (!m["black"].isNull() && !cells(m["black"], n.black)) return false;
+    n.source = m["source"].str();
+    if (n.source != "measured" && n.source != "estimated") n.source = "platform";
+    n.valid = true;
+    out = n;
+    return true;
+}
+
+// Camera2 SENSOR_NOISE_PROFILE / DNG NoiseProfile per cell: [[S, O] x 4], the
+// flat S0, O0, S1, O1, ... spelling, or one pair for all cells.
+bool profilePairs(const json::Value& v, std::array<std::array<double, 2>, 4>& out) {
+    if (!v.isArray()) return false;
+    std::vector<double> flat;
+    for (const auto& e : v.a) {
+        if (e.isNumber()) flat.push_back(e.n);
+        else if (e.isArray() && e.size() == 2 && e[0].isNumber() && e[1].isNumber()) { flat.push_back(e[0].n); flat.push_back(e[1].n); }
+        else return false;
+    }
+    if (flat.size() == 2) flat = {flat[0], flat[1], flat[0], flat[1], flat[0], flat[1], flat[0], flat[1]};
+    if (flat.size() != 8) return false;
+    for (size_t i = 0; i < 4; ++i) {
+        if (flat[2 * i] < 0 || flat[2 * i + 1] < 0) return false;
+        out[i] = {flat[2 * i], flat[2 * i + 1]};
+    }
+    return true;
+}
+
+// [[x, y], ...] with non-negative integer coordinates; other entries are skipped.
+void appendHotPixels(const json::Value& v, std::vector<std::array<uint32_t, 2>>& out) {
+    if (!v.isArray()) return;
+    for (const auto& e : v.a) {
+        if (!e.isArray() || e.size() != 2 || !e[0].isNumber() || !e[1].isNumber()) continue;
+        const double x = e[0].n, y = e[1].n;
+        if (x < 0 || y < 0 || x > 4294967295.0 || y > 4294967295.0 || x != std::floor(x) || y != std::floor(y)) continue;
+        out.push_back({static_cast<uint32_t>(x), static_cast<uint32_t>(y)});
+    }
+}
+
 }  // namespace
 
 std::string timecode(int64_t index, int fps) {
@@ -173,6 +234,9 @@ void Clip::init() {
     if (black.size() == 1) black.assign(4, black[0]);
     if (black.size() == 4) std::copy(black.begin(), black.end(), info_.black.begin());
     info_.white = sensor["white_level"].num(meta["whiteLevel"].num(info_.white));
+    noiseModels_ = sensor["noise_models"];
+    noiseProfile_ = sensor["noise_profile"].isArray() ? sensor["noise_profile"] : meta["noiseProfile"];
+    appendHotPixels(sensor["hot_pixels"], hotPixels_);
     auto pick = [&](const char* spec, const char* flat) {
         auto v = numbers(sensor[spec]);
         return v.size() == 9 ? v : numbers(meta[flat]);
@@ -379,6 +443,75 @@ void Clip::fillFrameMeta(const json::Value& fm, RawFrame& out) const {
         }
         if (ok) { out.shadingColumns = cols; out.shadingRows = rows; out.shadingGains = std::move(g); }
     }
+    fillNoise(fm, out);
+    fillHotPixels(fm, out);
+}
+
+// SPEC 2.1: the frame's own model, else META noise_models at the frame's ISO,
+// else the noise profile (frame, then META) converted to codes.
+void Clip::fillNoise(const json::Value& fm, RawFrame& out) const {
+    out.noise = {};
+    if (noiseFrom(fm["noise_model"], out.black, out.noise)) return;
+    if (noiseModels_.isArray() && noiseModels_.size() > 0 && fm["iso"].isNumber()) {
+        const double iso = fm["iso"].n;
+        std::vector<std::pair<double, FrameNoise>> table;
+        bool ok = true;
+        for (const auto& e : noiseModels_.a) {
+            FrameNoise n;
+            if (!e["iso"].isNumber() || !noiseFrom(e, out.black, n) || (!table.empty() && e["iso"].n <= table.back().first)) {
+                ok = false;
+                break;
+            }
+            table.emplace_back(e["iso"].n, n);
+        }
+        if (ok) {
+            size_t j = 0;
+            while (j < table.size() && table[j].first <= iso) ++j;
+            if (j == 0 || j == table.size()) {
+                out.noise = table[j ? j - 1 : 0].second;
+                return;
+            }
+            const auto& [i0, m0] = table[j - 1];
+            const auto& [i1, m1] = table[j];
+            const double t = (iso - i0) / (i1 - i0);
+            out.noise = m0;
+            for (size_t k = 0; k < 4; ++k) {
+                out.noise.readVar[k] = m0.readVar[k] + t * (m1.readVar[k] - m0.readVar[k]);
+                out.noise.gain[k] = m0.gain[k] + t * (m1.gain[k] - m0.gain[k]);
+            }
+            return;
+        }
+    }
+    std::array<std::array<double, 2>, 4> pairs;
+    for (const json::Value* p : {&fm["noise_profile"], &fm["noiseProfile"], &noiseProfile_}) {
+        if (!profilePairs(*p, pairs)) continue;
+        FrameNoise n;
+        n.black = out.black;
+        n.source = "platform";
+        for (size_t i = 0; i < 4; ++i) {
+            const double range = out.white - out.black[i];
+            if (!(range > 0)) return;
+            n.gain[i] = pairs[i][0] * range;
+            n.readVar[i] = pairs[i][1] * range * range;
+        }
+        n.valid = true;
+        out.noise = n;
+        return;
+    }
+}
+
+// SPEC 2.2: META sensor.hot_pixels plus the frame's own, inside the frame.
+void Clip::fillHotPixels(const json::Value& fm, RawFrame& out) const {
+    out.hotPixels.clear();
+    const bool rgb = out.cfa == static_cast<int>(Cfa::RGB);
+    const uint32_t w = rgb ? out.width / 2 : out.width, h = rgb ? out.height / 2 : out.height;
+    std::vector<std::array<uint32_t, 2>> all = hotPixels_;
+    appendHotPixels(fm["hot_pixels"], all);
+    for (const auto& p : all)
+        if (p[0] < w && p[1] < h) out.hotPixels.push_back(p);
+    std::sort(out.hotPixels.begin(), out.hotPixels.end(),
+              [](const auto& a, const auto& b) { return a[1] != b[1] ? a[1] < b[1] : a[0] < b[0]; });
+    out.hotPixels.erase(std::unique(out.hotPixels.begin(), out.hotPixels.end()), out.hotPixels.end());
 }
 
 void Clip::setPackedDng(bool on) {
@@ -571,6 +704,66 @@ std::vector<uint8_t> Clip::frameDng(size_t i, uint32_t padTo, unsigned threads) 
     if (info_.colorMatrix2.size() == 9) ifd.shorts(50779, {static_cast<uint16_t>(info_.illuminant2)});
     if (info_.forwardMatrix1.size() == 9) ifd.rationals(50964, info_.forwardMatrix1, true);
     if (info_.forwardMatrix2.size() == 9) ifd.rationals(50965, info_.forwardMatrix2, true);
+
+    // SPEC 2.1 / 2.2: the frame's noise model as NoiseProfile (per colour
+    // plane R, G, B; signal normalised to 0..1) and its hot pixels as a
+    // FixBadPixelsList opcode in OpcodeList1 (CFA images only).
+    RawFrame extra;
+    extra.width = fi.width;
+    extra.height = fi.height;
+    extra.cfa = static_cast<int>(fi.cfa);
+    extra.white = whiteLevel;
+    std::copy(black.begin(), black.begin() + std::min<size_t>(4, black.size()), extra.black.begin());
+    fillNoise(fm, extra);
+    fillHotPixels(fm, extra);
+    if (extra.noise.valid) {
+        const auto pos = colourPositions(cfa);
+        const std::array<int, 3> rgbCells{0, 1, 2};
+        std::vector<uint8_t> profile;
+        bool ok = true;
+        auto pair = [&](int cell, double& sOut, double& oOut) {
+            const double range = extra.white - extra.noise.black[cell];
+            if (!(range > 0)) { ok = false; return; }
+            sOut = extra.noise.gain[cell] / range;
+            oOut = extra.noise.readVar[cell] / (range * range);
+        };
+        for (int plane = 0; plane < 3 && ok; ++plane) {
+            double sv = 0, ov = 0;
+            if (rgb) pair(rgbCells[plane], sv, ov);
+            else if (plane == 1) {
+                double s1 = 0, o1 = 0, s2 = 0, o2 = 0;
+                pair(pos[1], s1, o1);
+                pair(pos[2], s2, o2);
+                sv = (s1 + s2) / 2;
+                ov = (o1 + o2) / 2;
+            } else pair(pos[plane == 0 ? 0 : 3], sv, ov);
+            uint64_t u;
+            std::memcpy(&u, &sv, 8); le(profile, u);
+            std::memcpy(&u, &ov, 8); le(profile, u);
+        }
+        if (ok) ifd.raw(51041, DOUBLE, 6, std::move(profile));
+    }
+    if (!rgb && !extra.hotPixels.empty()) {
+        // 8 bytes a point; the cap keeps the header inside craw_mount's padding.
+        constexpr size_t kMaxBadPoints = 65536;
+        const size_t n = std::min(extra.hotPixels.size(), kMaxBadPoints);
+        std::vector<uint8_t> p;
+        be<uint32_t>(p, static_cast<uint32_t>(cfa));  // BayerPhase: 0 R, 1 Gr, 2 Gb, 3 B at the top left
+        be<uint32_t>(p, static_cast<uint32_t>(n));
+        be<uint32_t>(p, 0);                           // no bad rectangles
+        for (size_t k = 0; k < n; ++k) {
+            be<uint32_t>(p, extra.hotPixels[k][1]);   // row
+            be<uint32_t>(p, extra.hotPixels[k][0]);   // column
+        }
+        std::vector<uint8_t> ops;
+        be<uint32_t>(ops, 1);
+        be<uint32_t>(ops, 5);                 // FixBadPixelsList
+        ops.insert(ops.end(), {1, 3, 0, 0});  // DNG 1.3
+        be<uint32_t>(ops, 1);                 // optional: readers without it may skip
+        be<uint32_t>(ops, static_cast<uint32_t>(p.size()));
+        ops.insert(ops.end(), p.begin(), p.end());
+        ifd.bytes(51008, std::move(ops), UNDEFINED);
+    }
 
     // Lens shading -> OpcodeList2 GainMap, one opcode per CFA phase.
     uint16_t cols = 0, rows = 0;
