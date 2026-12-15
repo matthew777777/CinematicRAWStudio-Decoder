@@ -107,6 +107,22 @@ int main() {
                 fs::remove(path);
             }
         }
+        {  // iso_table with read variance interpolated in iso^2 (proposal vector); unknown value: linear.
+            for (const auto& [interp, rv] : {std::pair{std::string("gain_iso_read_iso2"), 2.25}, std::pair{std::string("cubic"), 2.5},
+                                             std::pair{std::string("linear"), 2.5}}) {
+                const std::string meta = R"({"sensor":{)" + sensor + R"(,"noise_model":{"type":"iso_table","interpolation":")" + interp +
+                    R"(","entries":[{"iso":100,"read_var":1,"gain":1},{"iso":200,"read_var":4,"gain":2}]}}})";
+                struct Case { const char* frame; double readVar, gain; };
+                for (const Case& c : {Case{R"({"iso":150})", rv, 1.5}, Case{R"({"iso":50})", 1, 1}, Case{R"({"iso":200})", 4, 2},
+                                      Case{R"({"iso":400})", 4, 2}}) {
+                    const auto path = take(meta, c.frame);
+                    const auto f = craw::tools::Clip(path.string()).frameMeta(0);
+                    check(f.noise.valid && near(f.noise.readVar[1], c.readVar) && near(f.noise.gain[3], c.gain),
+                          ("iso_table " + interp + " " + c.frame).c_str());
+                    fs::remove(path);
+                }
+            }
+        }
         {  // Generator (Android noise modeler), normalised; digital gain above max_analog_iso; needs iso.
             const std::string meta = R"({"sensor":{)" + sensor +
                 R"(,"noise_model":{"type":"generator","scale_a":2e-6,"scale_b":[-1e-5,-1e-5,-1e-5,-1e-5],"offset_a":1e-12,"offset_b":2e-7,"max_analog_iso":800}}})";

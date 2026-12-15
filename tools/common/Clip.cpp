@@ -192,9 +192,13 @@ bool evaluateNoise(const json::Value& m, double iso, const std::array<double, 4>
             const Row& r0 = rows[j - 1];
             const Row& r1 = rows[j];
             const double t = (iso - r0.iso) / (r1.iso - r0.iso);
+            // SPEC 2.1 option: read variance linear in iso^2, as the
+            // Android noise modeler predicts; absent or unknown keys mean linear.
+            const double u = m["interpolation"].str("linear") == "gain_iso_read_iso2"
+                                 ? t * (iso + r0.iso) / (r1.iso + r0.iso) : t;
             n.black = r0.black;
             for (size_t k = 0; k < 4; ++k) {
-                n.readVar[k] = r0.readVar[k] + t * (r1.readVar[k] - r0.readVar[k]);
+                n.readVar[k] = r0.readVar[k] + u * (r1.readVar[k] - r0.readVar[k]);
                 n.gain[k] = r0.gain[k] + t * (r1.gain[k] - r0.gain[k]);
             }
         }
