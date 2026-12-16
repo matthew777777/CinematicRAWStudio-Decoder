@@ -1,8 +1,15 @@
 # Cinematic RAW Studio — Decoder
 
-The Decoder opens and validates `.craw` recordings. It provides a C++20 reader library and command-line tools for inspecting files, checking integrity, exporting CinemaDNG and WAV, and mounting a take as a virtual CinemaDNG folder.
+**Every CRAW take, open in any editor.**
 
-Use this repository when you need to read CRAW data. To create new recordings, use the [Encoder](https://github.com/matthew777777/CinematicRAWStudio-Encoder). The file format and compatibility rules are defined in the [Spec](https://github.com/matthew777777/CinematicRAWStudio-Spec/blob/main/SPEC.md).
+The Decoder is the gateway from CRAW to the rest of your pipeline. It's a fast C++20 reader library plus command-line tools that inspect a take, prove its integrity frame by frame, export CinemaDNG and WAV, and even **mount a take as a virtual CinemaDNG folder**. Your NLE or grading app opens it like ordinary DNGs, without unpacking anything or using gigabytes of scratch space.
+
+- **Trust your footage.** Integrity checks catch damaged or truncated data before it reaches the edit.
+- **Every codec.** Reads all CRAW frame codecs, including Dense and the live recorder codecs, with decode paths tuned for real-time use.
+- **Drop-in delivery.** CinemaDNG + WAV export that any RAW-aware editor understands.
+- **Built on an open spec.** Behaviour follows the public [CRAW specification](https://github.com/matthew777777/CinematicRAWStudio-Spec/blob/main/SPEC.md) and is checked against its shared test vectors.
+
+To create recordings, use the [Encoder](https://github.com/matthew777777/CinematicRAWStudio-Encoder). The format and compatibility rules live in the [Spec](https://github.com/matthew777777/CinematicRAWStudio-Spec/blob/main/SPEC.md).
 
 ## Build
 
