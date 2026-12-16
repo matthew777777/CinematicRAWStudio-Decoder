@@ -339,6 +339,9 @@ int doRead(const char* path, char* out, size_t size, craw_off_t offset, struct f
 }  // namespace
 
 int main(int argc, char** argv) {
+    // The launcher sends output to a log file and may stop this process:
+    // write each line at once so the log says how far the mount got.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc < 3) {
         std::fprintf(stderr, "usage: craw_mount MOUNTPOINT clip.craw [clip.craw ...] [--cache-mb 2048] [--gcsv-orientation XYZ] [-f] [fuse options]\n");
         return 2;
